@@ -1,0 +1,1 @@
+{"name":"sonnet-pattern-printer","version":"1.0.0","private":true,"scripts":{"start":"node server.js","test":"node --test test.js"},"dependencies":{"escpos-usb":"3.0.0-alpha.4","express":"4.21.2","usb":"2.16.0"}}
