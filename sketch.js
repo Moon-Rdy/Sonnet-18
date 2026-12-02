@@ -185,7 +185,7 @@ const ITEMS = [
 
 // Sonnet 18: silent opening, word relief, viewer's selection path.
 // SPACE enters the relief, then releases unselected words as meteors. R restarts.
-// The final frame reshapes selected words into a personal semantic constellation via PCA.
+// The final frame preserves the viewer's selected path from their chosen viewpoint.
 
 const KIND_ORDER = { core: 0, direct: 1, public: 2, free: 3 };
 const KIND_LABEL = { core: 'the poem', direct: 'direct meaning', public: 'public reading', free: 'free association' };
@@ -261,7 +261,7 @@ function CY() { return height / 2; }
 
 // ---------------- embedding ----------------
 // Embedding distance sorts readings within their categories;
-// full 384D vectors are kept to reorganize the viewer's selection via PCA.
+// word vectors support the initial semantic relationships.
 async function buildLayout() {
   try {
     const T = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.0.2');
@@ -698,144 +698,14 @@ function drawPoem() {
   text(layoutError ? 'Could not prepare the sculpture — reload to retry' : layoutReady ? 'SPACE · enter the sculpture' : 'preparing the sculpture…', CX(), top + POEM.length * lh + 42 * U);
 }
 
-// ---------------- PCA Semantic Constellation ----------------
-function pcaProject2D(vecs) {
-  const n = vecs.length;
-  if (n === 0) {
-    return [];
-  }
-  if (n === 1) {
-    return [{ x: 0, y: 0 }];
-  }
-  if (n === 2) {
-    const d = map(1 - cosSim(vecs[0], vecs[1]), 0, 1.2, 110, 280, true);
-    return [{ x: -d / 2, y: 0 }, { x: d / 2, y: 0 }];
-  }
-
-  const dim = vecs[0].length;
-  const mean = new Array(dim).fill(0);
-  for (let i = 0; i < n; i++) {
-    for (let d = 0; d < dim; d++) {
-      mean[d] += vecs[i][d] / n;
-    }
-  }
-
-  const X = [];
-  for (let i = 0; i < n; i++) {
-    const row = new Array(dim);
-    for (let d = 0; d < dim; d++) {
-      row[d] = vecs[i][d] - mean[d];
-    }
-    X.push(row);
-  }
-
-  // N x N Gram matrix G = X * X^T
-  const G = [];
-  for (let i = 0; i < n; i++) {
-    G.push(new Array(n).fill(0));
-  }
-  for (let i = 0; i < n; i++) {
-    for (let j = i; j < n; j++) {
-      let vectorDot = 0;
-      for (let d = 0; d < dim; d++) {
-        vectorDot += X[i][d] * X[j][d];
-      }
-      G[i][j] = vectorDot;
-      G[j][i] = vectorDot;
-    }
-  }
-
-  const rng = seededRandom(42);
-  const topEigen = (mat) => {
-    const v = new Array(n);
-    for (let i = 0; i < n; i++) {
-      v[i] = rng() - 0.5;
-    }
-    const l0 = Math.hypot(...v) || 1;
-    for (let i = 0; i < n; i++) {
-      v[i] /= l0;
-    }
-    let lambda = 0;
-    for (let step = 0; step < 30; step++) {
-      const next = new Array(n).fill(0);
-      for (let i = 0; i < n; i++) {
-        for (let j = 0; j < n; j++) {
-          next[i] += mat[i][j] * v[j];
-        }
-      }
-      lambda = 0;
-      for (let i = 0; i < n; i++) {
-        lambda += v[i] * next[i];
-      }
-      const norm = Math.hypot(...next) || 1;
-      for (let i = 0; i < n; i++) {
-        v[i] = next[i] / norm;
-      }
-    }
-    return { vec: v, val: Math.max(0, lambda) };
-  };
-
-  const e1 = topEigen(G);
-  const G2 = [];
-  for (let i = 0; i < n; i++) {
-    const row = new Array(n);
-    for (let j = 0; j < n; j++) {
-      row[j] = G[i][j] - e1.val * e1.vec[i] * e1.vec[j];
-    }
-    G2.push(row);
-  }
-  const e2 = topEigen(G2);
-
-  const s1 = Math.sqrt(e1.val) || 1;
-  const s2 = Math.sqrt(e2.val) || 1;
-  const c1 = e1.vec.map(v => v * s1);
-  const c2 = e2.vec.map(v => v * s2);
-
-  let maxR = 0;
-  for (let i = 0; i < n; i++) {
-    maxR = Math.max(maxR, Math.hypot(c1[i], c2[i]));
-  }
-  maxR = maxR || 1;
-  const radius = constrain(150 + n * 14, 190, 340);
-  const pts = [];
-  for (let i = 0; i < n; i++) {
-    pts.push({
-      x: (c1[i] / maxR) * radius,
-      y: (c2[i] / maxR) * radius * 0.85
-    });
-  }
-
-  for (let step = 0; step < 32; step++) {
-    for (let i = 0; i < n; i++) {
-      for (let j = i + 1; j < n; j++) {
-        const dx = pts[j].x - pts[i].x;
-        const dy = pts[j].y - pts[i].y;
-        const minDx = 95;
-        const minDy = 30;
-        if (Math.abs(dx) < minDx && Math.abs(dy) < minDy) {
-          const pushX = (minDx - Math.abs(dx)) * 0.08 * (dx >= 0 ? 1 : -1);
-          const pushY = (minDy - Math.abs(dy)) * 0.14 * (dy >= 0 ? 1 : -1);
-          pts[i].x -= pushX;
-          pts[j].x += pushX;
-          pts[i].y -= pushY;
-          pts[j].y += pushY;
-        }
-      }
-    }
-  }
-  return pts;
-}
-
+// Preserve the exact screen projection captured when SPACE was pressed.
 function buildConstellation() {
-  const kept = selectedWords().filter(s => s.vec);
-  if (!kept.length) {
-    return;
+  const kept = selectedWords().filter(s => s.flat);
+  for (const s of kept) {
+    s.fromFlat = { ...s.flat };
+    s.readingLayout = { x: s.flat.x, y: s.flat.y };
+    s.toFlat = { ...s.flat };
   }
-  const pts = pcaProject2D(kept.map(s => s.vec));
-  kept.forEach((s, i) => {
-    s.fromFlat = { x: s.flat.x, y: s.flat.y, k: s.flat.k };
-    s.toFlat = { x: pts[i].x, y: pts[i].y, k: 1.08 };
-  });
 }
 
 function updateConstellation() {
@@ -1061,7 +931,7 @@ function drawConnections() {
   }
   push(); noFill();
 
-  // PCA places the words; the line follows the viewer's selection order.
+  // The frozen view preserves positions and the viewer's selection order.
   stroke(...KEEP_COLOR, 125); strokeWeight(Math.max(0.8, U));
   beginShape();
   for (const s of kept) {
@@ -1453,20 +1323,20 @@ CY = function () {
   const t = phase === 'kept' ? easeInOut(constrain((millis() - phaseStart) / 1800, 0, 1)) : 0;
   return height * 0.5 + (finalPatternCenter() - height * 0.5) * t;
 };
-const buildConstellationFromVectors = buildConstellation;
+const buildConstellationFromView = buildConstellation;
 buildConstellation = function () {
-  buildConstellationFromVectors();
+  buildConstellationFromView();
   fitFinalPattern();
 };
 function fitFinalPattern() {
   const kept = selectedWords().filter(s => s.toFlat);
   if (!kept.length) return;
-  // Retain raw PCA positions so resizing never compounds a previous scale.
+  // Retain the frozen projection so resizing never compounds a previous scale.
   for (const s of kept) if (!s.readingLayout) s.readingLayout = { x: s.toFlat.x, y: s.toFlat.y };
   const xs = kept.map(s => s.readingLayout.x), ys = kept.map(s => s.readingLayout.y);
   const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
   const labelPad = Math.max(...kept.map(s => wordWidth(s, (s.kind === 'fill' ? 10 : 18) * U * 1.08))) + 36;
-  const fit = Math.max(0.1, Math.min(3,
+  const fit = Math.max(0.001, Math.min(3,
     Math.max(40, width * 0.84 - labelPad) / (Math.max(1, maxX - minX) * U),
     finalPatternHeight() / (Math.max(1, maxY - minY) * U)));
   for (const s of kept) {
