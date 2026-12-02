@@ -68,11 +68,14 @@ class PatternPrinter {
     Object.assign(reopen.style, {position:'fixed', right:'18px', bottom:'18px', zIndex:'9999', font:'14px "Times New Roman", serif', padding:'8px 12px', display:'none'});
     close.onclick = () => { panel.style.display = 'none'; reopen.style.display = 'block'; };
     reopen.onclick = () => { panel.style.display = 'block'; reopen.style.display = 'none'; };
+    const readingTitle = document.createElement('div');
+    readingTitle.textContent = 'Possible reading of your path';
+    Object.assign(readingTitle.style, {font:'bold 12px/1.5 monospace', background:'white', padding:'12px 16px 0'});
     const textPreview = document.createElement('div');
     textPreview.textContent = reading;
-    Object.assign(textPreview.style, {font:'14px/1.5 monospace', whiteSpace:'pre-wrap', background:'white', padding:'16px', marginBottom:'12px'});
+    Object.assign(textPreview.style, {font:'12px/1.5 monospace', whiteSpace:'pre-wrap', background:'white', padding:'16px', marginBottom:'12px'});
     const fontNote = document.createElement('p'); fontNote.textContent = 'Text preview is approximate; the printer uses its built-in font.';
-    panel.append(heading, note, img, textPreview, fontNote, download, close); document.body.append(panel, reopen);
+    panel.append(heading, note, img, readingTitle, textPreview, fontNote, download, close); document.body.append(panel, reopen);
   }
   receipt(words, reading) {
     const canvas = document.createElement('canvas'); canvas.width = 384; canvas.height = 2000;
