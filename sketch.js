@@ -184,7 +184,7 @@ const ITEMS = [
 ];
 
 // Sonnet 18: silent opening, word relief, viewer's selection path.
-// SPACE enters the relief, then releases unselected words as meteors. R restarts.
+// Enter opens the relief; Back returns to the whole view; Finish releases unselected words.
 // The final frame preserves the viewer's selected path from their chosen viewpoint.
 
 const KIND_ORDER = { core: 0, direct: 1, public: 2, free: 3 };
@@ -560,12 +560,13 @@ function placeIntoShape(name) {
 function draw() {
   background(255);
   updatePhase();
-  if (!dragging && !hoverSeed && millis() - lastTouch > 3000 && (phase === 'thinking' || phase === 'bloom')) {
+  if (!focusCore && !dragging && !hoverSeed && millis() - lastTouch > 3000 && (phase === 'thinking' || phase === 'bloom')) {
     // when nobody touches it, it sways slowly so you can see it is a relief
     rotY += (Math.sin(millis() * 0.00025) * 0.55 - rotY) * 0.01;
     rotX += (0 - rotX) * 0.01;
   }
 
+  updateFocusCamera();
   drawPoem();
   if (layoutReady && phase !== 'reading') {
     growSeeds();
@@ -695,10 +696,10 @@ function drawPoem() {
     }
   });
   fill(145, a); textSize(14 * U);
-  text(layoutError ? 'Could not prepare the sculpture — reload to retry' : layoutReady ? 'SPACE · enter the sculpture' : 'preparing the sculpture…', CX(), top + POEM.length * lh + 42 * U);
+  // Entry is handled by the mouse-operated Enter button.
 }
 
-// Preserve the exact screen projection captured when SPACE was pressed.
+// Preserve the exact screen projection captured when Finish was clicked.
 function buildConstellation() {
   const kept = selectedWords().filter(s => s.flat);
   for (const s of kept) {
@@ -811,7 +812,7 @@ function drawCloud() {
   drawConnections();
   hoverSeed = null;
   pickTargets = [];
-  const focusLine = lastHover && lastHover.kind === 'core' && phase === 'bloom' ? lastHover.line : -1;
+  const focusLine = focusCore && phase === 'bloom' ? focusCore.line : -1;
 
   // the faint filling words, behind everything
   noStroke(); textFont('Times New Roman'); textStyle(NORMAL); textAlign(CENTER, CENTER);
@@ -821,14 +822,15 @@ function drawCloud() {
     }
     const p = seedPos(f);
     const sz = 10 * U * p.k;
+    const inFocus = !focusCore || f.core === focusCore;
     setSeedFont(f, sz);
     if (f.picked) {
       fill(...KEEP_COLOR);
     } else {
-      fill(90, FILL_ALPHA * f.a * (focusLine >= 0 ? 0.5 : 1));
+      fill(90, FILL_ALPHA * f.a * (inFocus ? 1 : 0.08));
     }
     text(f.text, p.x, p.y);
-    if (f.a > 0.5) {
+    if (f.a > 0.5 && inFocus) {
       pickTargets.push({ s: f, p, sz, w: wordWidth(f, sz) });
     }
   }
@@ -842,7 +844,7 @@ function drawCloud() {
     const depth = map(p.z, 300, -300, 0, 1, true);          // 0 = back, 1 = front
     let al = s.state === 'fly' ? 255 : s.grow * lerp(140, 255, depth);
     if (focusLine >= 0 && s.line !== focusLine && !s.picked) {
-      al *= 0.2;
+      al *= 0.08;
     }
     if (s.picked) {
       al = 255;
@@ -863,7 +865,7 @@ function drawCloud() {
     const bx = [it.p.x - w / 2 - 3, it.p.y - it.sz * 0.55, it.p.x + w / 2 + 3, it.p.y + it.sz * 0.55];
     const hit = boxes.some(o => bx[0] < o[2] && bx[2] > o[0] && bx[1] < o[3] && bx[3] > o[1]);
     it.label = !hit || it.s.picked || it.s.state === 'fly';
-    if (it.label) {
+    if (it.label && (!focusCore || it.s.line === focusCore.line)) {
       boxes.push(bx);
     }
     it.w = w;
@@ -883,7 +885,7 @@ function drawCloud() {
       circle(p.x, p.y, 2.2 * U);
       continue;
     }
-    if (s.state === 'on' || (s.state === 'grow' && s.grow > 0.35)) {
+    if ((!focusCore || s.line === focusCore.line) && (s.state === 'on' || (s.state === 'grow' && s.grow > 0.35))) {
       pickTargets.push({ s, p, sz, w });
     }
     setSeedFont(s, sz);
@@ -1143,19 +1145,8 @@ function mouseReleased() {
   dragging = false; dragMoved = false; pressedWord = null;
 }
 
-function keyPressed() {
-  if (key === ' ' || keyCode === 32) {
-    if (phase === 'reading' && layoutReady) {
-      enterSculpture();
-    } else if (phase === 'bloom') {
-      letGo();
-    }
-    return false;
-  }
-  if ((key === 'r' || key === 'R') && phase !== 'reading') {
-    resetFlower();
-  }
-}
+// Navigation uses visible buttons rather than keyboard shortcuts.
+function keyPressed() {}
 
 function cosSim(a, b) {
   let s = 0;
@@ -1206,46 +1197,62 @@ function wordAt(x, y) {
 
 // Final reading: lightweight, selection-based interpretation (no extra model).
 // The wording is a possible reading, never a claim about the viewer's memories.
-const READING_MOTIFS = [
-  { id: 'memory', re: /photo|picture|polaroid|memory|remember|memo|capsule|screenshot|pressed flower|frozen moment|tattoo/i, idea: 'keeping a trace of something that has passed' },
-  { id: 'time', re: /time|lease|brevity|short|ending|aging|declin|expir|last|due|change|season|transien|melt|wilt/i, idea: 'the feeling that beautiful things cannot stay as they are' },
-  { id: 'lasting', re: /eternal|eternity|immortal|permanen|forever|poem|poetry|verse|preserv|repeat|gives life/i, idea: 'the hope that words or repeated gestures can help something endure' },
-  { id: 'care', re: /love|beloved|lovely|thee|gentle|darling|mild voice|never shouts|keeping/i, idea: 'care expressed through attention to someone or something' },
-  { id: 'fragile', re: /fragil|vulnerab|bud|blossom|petal|flower|wind|storm/i, idea: 'the tenderness of things that can be damaged or lost' },
-  { id: 'light', re: /summer|sun|warm|heat|gold|bright|shine|light|picnic|vacation/i, idea: 'warmth as something felt in an ordinary moment' },
-  { id: 'loss', re: /death|shade|shadow|mortal|ghost|grave|night|dusk|loss/i, idea: 'the presence of absence within what is still alive' },
-  { id: 'witness', re: /eye|sight|see|reader|reading|audience|watch|look|classroom/i, idea: 'the part that looking and reading play in keeping something present' }
+// Contexts describe this prototype's interpretation of each source line, not audience statistics.
+const LINE_READINGS = [
+  'a comparison between the beloved and a summer day',
+  'the beloved as gentler and more balanced than summer',
+  'the vulnerability of spring blossoms to rough weather',
+  'summer as a brief lease rather than a permanent possession',
+  'the sun as a powerful, sometimes excessive source of beauty',
+  'the changing brightness of the sun',
+  'beauty as something that eventually declines',
+  'chance and natural change as forces beyond anyone’s control',
+  'a promise that the beloved’s summer will survive',
+  'the preservation of the beloved’s beauty',
+  'poetry’s challenge to death',
+  'verse as a way of continuing through time',
+  'future readers as the condition for the poem’s survival',
+  'the poem itself as a source of continuing life'
 ];
 let readingPanel = null, readingKey = '';
 function composePossibleReading(words) {
-  const unique = words.filter((s, i) => words.findIndex(w => w.text === s.text) === i);
-  const quote = s => '“' + s.text + '”';
-  if (unique.length === 1) {
-    const s = unique[0];
-    const motif = READING_MOTIFS.find(m => m.re.test(s.text));
-    return 'You kept ' + quote(s) + '. On its own, it leaves room to consider ' + (motif ? motif.idea : 'what this phrase might hold beyond its place in the poem') + '.';
+  const chosen = words.filter((s,i,all) => all.findIndex(w => w.text === s.text) === i);
+  if (!chosen.length) return '';
+  // Notice one concrete detour, not a supposedly rare choice by other visitors.
+  const detours = [
+    { re: /\bvisa\b|passport|border/i, thought: 'It brings the poem’s passing time into the everyday question of where, and for how long, someone can stay.' },
+    { re: /deadline|due date|subscription|expiry|expiration/i, thought: 'It turns the poem’s passing time into something with an everyday deadline.' },
+    { re: /sunscreen|ice cream|picnic|sunburn|vacation|school.s out/i, thought: 'It brings the poem’s grand idea of summer down to an ordinary, lived moment.' },
+    { re: /polaroid|photo|screenshot|voice memo|tattoo|pressed flower|time capsule/i, thought: 'It shifts the wish to preserve beauty toward the small ways we keep a trace of something.' },
+    { re: /calendar|alarm|clock|rent|lease agreement/i, thought: 'It gives the poem’s sense of time a practical, everyday shape.' }
+  ];
+  const candidates = chosen.map(w => ({word:w, detour:detours.find(d => d.re.test(w.text))}))
+    .filter(x => x.detour && (x.word.kind === 'free' || x.word.kind === 'fill'))
+    .sort((a,b) => Number(/visa|passport|border/i.test(b.word.text))-Number(/visa|passport|border/i.test(a.word.text)) || (b.word.away || 0)-(a.word.away || 0));
+  if (candidates.length) {
+    const {word,detour}=candidates[0];
+    return '“' + word.text + '” is an unexpected turn in your path. ' + detour.thought;
   }
-  const ranked = READING_MOTIFS.map(m => ({ ...m, hits: unique.filter(s => m.re.test(s.text)) }))
-    .filter(m => m.hits.length).sort((a, b) => b.hits.length - a.hits.length);
-  const first = unique[0], last = unique[unique.length - 1];
-  const opening = 'Your path moves from ' + quote(first) + ' to ' + quote(last) + '. ';
-  const has = id => ranked.some(m => m.id === id);
-  if (has('memory') && has('time')) return opening + 'Read together, your words suggest that a passing moment might remain through the traces it leaves behind.';
-  if (has('time') && has('lasting')) return opening + 'These words hold change beside the wish for something to endure. One possible reading is that returning to something gives it another kind of life.';
-  if (has('care') && (has('fragile') || has('loss'))) return opening + 'Together, these words suggest that caring for something also means noticing how easily it might be lost.';
-  if (has('light') && has('loss')) return opening + 'Warmth and absence meet in your selection. A bright moment might become more precious because it cannot be held forever.';
-  if (has('witness') && has('lasting')) return opening + 'Your words suggest that endurance may depend on someone continuing to look, read, or pay attention.';
-  if (ranked.length > 1) return opening + 'Placed together, these words invite a reading that connects ' + ranked[0].idea + ' with ' + ranked[1].idea + '.';
-  if (ranked.length) return opening + 'One thread running through your selection is ' + ranked[0].idea + '.';
-  return opening + 'Following your chosen sequence, these fragments can be read as a new passage through the poem. The connection between them remains open for you to name.';
+  // A broad emphasis across all choices, without listing or interpreting each one.
+  const themes = [
+    {re:/time|short|lease|chang|declin|aging|season|melt|transien|brevity|fade|fleeting/i, text:'Overall, your reading leans toward change and things that do not last.'},
+    {re:/eternal|immortal|forever|preserv|poetry|poem|verse|lasting|gives life|memory|remember/i, text:'Overall, your reading gathers around what can survive: a memory, a voice, or a few words.'},
+    {re:/beloved|love|lovely|gentle|darling|care|temperate|tender/i, text:'Overall, your reading brings the poem closer to affection and the particular presence of someone loved.'},
+    {re:/death|shade|shadow|loss|mortal|grave|ghost|absence/i, text:'Overall, your reading notices the possibility of loss beneath the poem’s promise of lasting beauty.'},
+    {re:/summer|sun|warm|light|gold|bright|heaven|bud|blossom|flower|spring|wind|nature/i, text:'Overall, your reading stays close to the poem’s sensory world: weather, warmth, and living things.'},
+    {re:/reader|reading|eyes|see|witness|audience|looking|breathe/i, text:'Overall, your reading gives attention to the people who keep the poem alive by encountering it.'}
+  ].map(t=>({...t,score:chosen.filter(w=>t.re.test(w.text)).length})).sort((a,b)=>b.score-a.score);
+  if (themes[0].score && (themes[0].score > themes[1].score || themes[0].score >= chosen.length/2)) return themes[0].text;
+  return 'Your reading moves between several sides of the poem, without settling on one central idea. The connections remain open.';
 }
+
 function drawPossibleReading() {
   if (!readingPanel) {
     readingPanel = document.createElement('section');
     readingPanel.setAttribute('aria-label', 'A possible reading');
     Object.assign(readingPanel.style, {
       position: 'fixed', left: '50%', bottom: '14px', transform: 'translateX(-50%)',
-      width: 'min(560px, calc(100vw - 40px))', maxHeight: '27vh', overflowY: 'auto',
+      width: 'min(760px, calc(100vw - 40px))', maxHeight: '27vh', overflowY: 'auto',
       boxSizing: 'border-box', padding: '12px 18px', background: 'rgba(255,255,255,0.96)',
       color: '#555', font: '14px/1.55 Times New Roman, serif', textAlign: 'center',
       transition: 'opacity 900ms ease', opacity: '0', visibility: 'hidden'
@@ -1263,7 +1270,7 @@ function drawPossibleReading() {
     readingKey = signature;
     readingPanel.replaceChildren();
     const heading = document.createElement('div');
-    heading.textContent = 'A possible reading';
+    heading.textContent = 'Possible reading of your path';
     Object.assign(heading.style, { color: '#b34d73', fontSize: '12px', marginBottom: '7px' });
     const body = document.createElement('div');
     body.textContent = composePossibleReading(words);
@@ -1283,11 +1290,13 @@ drawSide = function () {
 let dwellWord = null, dwellStart = 0;
 const HOVER_REVEAL_MS = 500;
 function updateHoverReveal() {
-  const candidate = phase === 'bloom' && !dragging && hoverSeed &&
-    hoverSeed.kind === 'core' && !hoverSeed.bloomed ? hoverSeed : null;
+  const candidate = phase === 'bloom' && !focusCore && millis() > focusCooldown && !dragging && hoverSeed &&
+    hoverSeed.kind === 'core' ? hoverSeed : null;
   if (candidate !== dwellWord) { dwellWord = candidate; dwellStart = millis(); }
   if (candidate && millis() - dwellStart >= HOVER_REVEAL_MS) {
-    bloomCore(candidate); dwellWord = null;
+    if (!candidate.bloomed) bloomCore(candidate);
+    focusCore = candidate; focusStarted = millis();
+    dwellWord = null; lastTouch = millis();
   }
 }
 const drawCloudWithPicking = drawCloud;
@@ -1348,6 +1357,7 @@ const resetBeforeInteraction = resetFlower;
 resetFlower = function () {
   for (const s of allWords()) delete s.readingLayout;
   dwellWord = null; dwellStart = 0;
+  focusCore = null; focusCamera = {x:0, y:0, zoom:1}; focusCooldown = 0;
   patternPrinter.reset();
   resetBeforeInteraction();
 };
@@ -1389,7 +1399,7 @@ drawSide = function () {
     main.style.color = '#333'; main.style.fontSize = '15px';
     status.style.color = '#b34d73';
     if (phase === 'bloom') {
-      main.textContent = 'Click the words that touch you · Drag to turn · Click SPACE after finish';
+      main.textContent = 'Click the words that touch you · Drag to turn';
       main.style.fontSize = 'clamp(14px, 1.3vw, 18px)';
       main.style.fontWeight = '400';
       main.style.color = 'inherit';
@@ -1400,6 +1410,7 @@ drawSide = function () {
     }
     selectionGuide.append(main, detail, status);
   }
+  drawNavigation();
   drawPossibleReading();
   if (readingPanel) {
     Object.assign(readingPanel.style, { position: 'absolute', top: (finalPatternCenter() + finalPatternHeight()/2 + 24) + 'px', bottom: 'auto', maxHeight: 'none', overflowY: 'visible' });
@@ -1419,3 +1430,60 @@ function finalPatternHeight() {
 function finalPatternCenter() { return 40 + finalPatternHeight()/2; }
 
 const patternPrinter = new PatternPrinter();
+
+// A single camera transform keeps every selected connection in the same coordinate space.
+let focusCore = null, focusStarted = 0, focusCooldown = 0;
+let focusCamera = {x:0, y:0, zoom:1};
+const projectWholeView = proj3d;
+proj3d = function (p) {
+  const point = projectWholeView(p);
+  return { ...point,
+    x: CX() + (point.x - CX() - focusCamera.x) * focusCamera.zoom,
+    y: CY() + (point.y - CY() - focusCamera.y) * focusCamera.zoom,
+    k: point.k * Math.min(focusCamera.zoom, 2.5)
+  };
+};
+function updateFocusCamera() {
+  if (phase !== 'bloom') return;
+  let target = {x:0, y:0, zoom:1};
+  if (focusCore) {
+    const group = seeds.filter(w => w.line === focusCore.line);
+    const pts = group.map(w => projectWholeView(w.pos));
+    const minX = Math.min(...pts.map(p=>p.x)), maxX = Math.max(...pts.map(p=>p.x));
+    const minY = Math.min(...pts.map(p=>p.y)), maxY = Math.max(...pts.map(p=>p.y));
+    const zoom = Math.max(1, Math.min(4, (width-100)/Math.max(80,maxX-minX+160*U), (height-180)/Math.max(80,maxY-minY+70*U)));
+    target = {x:(minX+maxX)/2-CX(), y:(minY+maxY)/2-CY(), zoom};
+  }
+  const t = 1-Math.exp(-Math.min(deltaTime,50)/220);
+  for (const key of ['x','y','zoom']) focusCamera[key] += (target[key]-focusCamera[key])*t;
+}
+let navigation = null;
+function drawNavigation() {
+  if (!navigation) {
+    const bar = document.createElement('nav'); bar.setAttribute('aria-label','Reading navigation');
+    Object.assign(bar.style,{position:'fixed',left:'24px',top:'20px',display:'flex',gap:'12px',zIndex:'20'});
+    const make = (label, action) => {
+      const button=document.createElement('button'); button.textContent=label;
+      Object.assign(button.style,{font:'16px "Times New Roman", serif',color:'#333',background:'rgba(255,255,255,.94)',border:'1px solid #d8d0d3',borderRadius:'24px',padding:'9px 20px',cursor:'pointer'});
+      button.onclick=action; bar.append(button); return button;
+    };
+    const back=make('Back',()=>{focusCore=null; focusCooldown=millis()+1100; dwellWord=null; hoverSeed=null; lastHover=null;});
+    const finish=make('Finish',()=>{if(phase==='bloom' && selectedWords().length) letGo();});
+    const again=make('Begin again',()=>resetFlower());
+    const entry=document.createElement('div');
+    Object.assign(entry.style,{position:'fixed',left:'50%',bottom:'22px',transform:'translateX(-50%)',textAlign:'center',zIndex:'20',background:'rgba(255,255,255,.96)',padding:'6px 20px'});
+    const enter=make('Enter',()=>{if(phase==='reading' && layoutReady) enterSculpture();});
+    const caption=document.createElement('div'); caption.textContent='Enter the machine’s brain.';
+    Object.assign(caption.style,{font:'14px "Times New Roman", serif',color:'#777',marginTop:'8px'});
+    entry.append(enter,caption); document.body.append(bar,entry);
+    navigation={bar,back,finish,again,entry,enter,caption};
+  }
+  const n=navigation;
+  n.entry.style.display=phase==='reading'?'block':'none';
+  n.enter.disabled=!layoutReady; n.enter.style.opacity=layoutReady?'1':'.4';
+  n.caption.textContent=layoutError?'Could not prepare the words. Please reload.':layoutReady?'Enter the machine’s brain.':'Preparing the machine’s brain…';
+  n.back.style.display=phase==='bloom' && focusCore?'block':'none';
+  n.finish.style.display=phase==='bloom'?'block':'none';
+  n.finish.disabled=!selectedWords().length; n.finish.style.opacity=n.finish.disabled?'.35':'1';
+  n.again.style.display=phase==='kept' && ['sent','error','simulated'].includes(patternPrinter.status)?'block':'none';
+}
