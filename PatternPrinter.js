@@ -75,7 +75,7 @@ class PatternPrinter {
     textPreview.textContent = reading;
     Object.assign(textPreview.style, {font:'12px/1.5 monospace', whiteSpace:'pre-wrap', background:'white', padding:'16px', marginBottom:'12px'});
     const fontNote = document.createElement('p'); fontNote.textContent = 'Text preview is approximate; the printer uses its built-in font.';
-    panel.append(heading, note, img, readingTitle, textPreview, fontNote, download, close); document.body.append(panel, reopen);
+    //panel.append(heading, note, img, readingTitle, textPreview, fontNote, download, close); document.body.append(panel, reopen);
   }
   receipt(words, reading) {
     const canvas = document.createElement('canvas'); canvas.width = 384; canvas.height = 2000;
