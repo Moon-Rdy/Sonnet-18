@@ -558,6 +558,7 @@ function placeIntoShape(name) {
 
 //  main loop 
 function draw() {
+  updateExhibitionLoop();
   background(255);
   updatePhase();
   if (!focusCore && !dragging && !hoverSeed && millis() - lastTouch > 3000 && (phase === 'thinking' || phase === 'bloom')) {
@@ -1469,7 +1470,7 @@ function drawNavigation() {
     };
     const back=make('Back',()=>{focusCore=null; focusCooldown=millis()+1100; dwellWord=null; hoverSeed=null; lastHover=null;});
     const finish=make('Finish',()=>{if(phase==='bloom' && selectedWords().length) letGo();});
-    const again=make('Begin again',()=>resetFlower());
+    const again=make('Reset',()=>resetFlower());
     const entry=document.createElement('div');
     Object.assign(entry.style,{position:'fixed',left:'50%',bottom:'22px',transform:'translateX(-50%)',textAlign:'center',zIndex:'20',background:'rgba(255,255,255,.96)',padding:'6px 20px'});
     const enter=make('Enter',()=>{if(phase==='reading' && layoutReady) enterSculpture();});
@@ -1485,5 +1486,58 @@ function drawNavigation() {
   n.back.style.display=phase==='bloom' && focusCore?'block':'none';
   n.finish.style.display=phase==='bloom'?'block':'none';
   n.finish.disabled=!selectedWords().length; n.finish.style.opacity=n.finish.disabled?'.35':'1';
-  n.again.style.display=phase==='kept' && ['sent','error','simulated'].includes(patternPrinter.status)?'block':'none';
+  n.again.style.display=phase==='kept'?'block':'none';
+  n.again.disabled=!['sent','error','simulated'].includes(patternPrinter.status);
+  n.again.style.opacity=n.again.disabled?'.35':'1';
 }
+
+// Exhibition loop: confirmed submission -> 30 seconds without input -> animated standby.
+const RESULT_IDLE_MS = 30000;
+let resultIdleSince = null;
+let lastPointerPosition = null;
+function recordExhibitionActivity(event) {
+  if (event.type === 'pointermove') {
+    const point = {x:event.clientX, y:event.clientY};
+    const changed = !lastPointerPosition || point.x !== lastPointerPosition.x || point.y !== lastPointerPosition.y;
+    lastPointerPosition = point;
+    if (!changed) return;
+  }
+  if (phase === 'standby') {
+    resetFlower();
+    return;
+  }
+  if (phase === 'kept' && patternPrinter.status === 'sent') resultIdleSince = millis();
+}
+function enterStandby() {
+  resetFlower();
+  for (const word of seeds) {
+    word.picked = false; word.state = 'on'; word.grow = 1; word.bloomed = true; word.flash = 0;
+  }
+  for (const word of fillers) {
+    word.picked = false; word.state = 'on'; word.a = 1; word.bloomed = true;
+  }
+  setPhase('standby');
+}
+function updateExhibitionLoop() {
+  if (phase === 'kept' && patternPrinter.status === 'sent') {
+    if (resultIdleSince === null) resultIdleSince = millis();
+    if (millis() - resultIdleSince >= RESULT_IDLE_MS) enterStandby();
+  } else resultIdleSince = null;
+  if (phase === 'standby') {
+    rotY += Math.min(deltaTime, 50) * 0.00012;
+    rotX = Math.sin(millis() * 0.00016) * 0.16;
+  }
+}
+const setupBeforeExhibition = setup;
+setup = function () {
+  setupBeforeExhibition();
+  for (const type of ['pointermove','pointerdown','wheel','keydown']) {
+    document.addEventListener(type, recordExhibitionActivity, {passive:true});
+  }
+};
+const resetBeforeExhibition = resetFlower;
+resetFlower = function () {
+  resultIdleSince = null;
+  dragging = false; dragMoved = false;
+  resetBeforeExhibition();
+};
