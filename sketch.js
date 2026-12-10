@@ -217,7 +217,7 @@ const STOP = new Set(['the', 'and', 'thy', 'thou', 'that', 'his', 'for', 'with',
 
 let U = 1;
 let seeds = [], fillers = [], pool = [], poolVecs = {};
-let phase = 'reading';             // reading | thinking | bloom | blown | kept
+let phase = 'intro';             // reading | thinking | bloom | blown | kept
 let phaseStart = 0;
 let layoutReady = false, layoutError = '';
 let poemScores = {}, shapeName = '', paraShape = '';
@@ -569,7 +569,7 @@ function draw() {
 
   updateFocusCamera();
   drawPoem();
-  if (layoutReady && phase !== 'reading') {
+  if (layoutReady && phase !== 'reading' && phase !== 'intro') {
     growSeeds();
     updateConstellation();
     drawCloud();
@@ -634,10 +634,12 @@ function corePoemPos(s) {
   };
 }
 
+let enteredFromPoem = false;
 function enterSculpture() {
+  enteredFromPoem = phase === 'reading';
   for (const s of seeds) {
     if (s.kind === 'core') {
-      s.startPos = corePoemPos(s);
+      s.startPos = enteredFromPoem ? corePoemPos(s) : {x:CX(), y:CY()};
       s.fly = 0;
       s.flyDelay = s.line * 35;
       s.state = 'fly';
@@ -669,6 +671,7 @@ function bloomCore(coreSeed) {
 }
 
 function drawPoem() {
+  if (phase === 'thinking' && !enteredFromPoem) return;
   if (phase !== 'reading' && phase !== 'thinking') {
     return;
   }
@@ -1057,7 +1060,7 @@ function resetFlower() {
     delete s.toFlat;
   }
   rotX = 0; rotY = 0;
-  placeIntoShape(pickTheme(poemScores, false)); setPhase('reading');
+  placeIntoShape(pickTheme(poemScores, false)); setPhase('intro');
 }
 
 // side text
@@ -1380,7 +1383,7 @@ drawSide = function () {
     });
     document.body.appendChild(selectionGuide);
   }
-  if (phase === 'reading') guideInteracted = false;
+  if (phase === 'reading' || phase === 'intro') guideInteracted = false;
   if (phase === 'bloom' && (selectedWords().length > 0 || dragMoved)) guideInteracted = true;
   const isBloom = phase === 'bloom';
   Object.assign(selectionGuide.style, {
@@ -1473,14 +1476,28 @@ function drawNavigation() {
     const again=make('Reset',()=>resetFlower());
     const entry=document.createElement('div');
     Object.assign(entry.style,{position:'fixed',left:'50%',bottom:'22px',transform:'translateX(-50%)',textAlign:'center',zIndex:'20',background:'rgba(255,255,255,.96)',padding:'6px 20px'});
-    const enter=make('Enter',()=>{if(phase==='reading' && layoutReady) enterSculpture();});
+    const enter=make('Enter',()=>{if((phase==='intro' || phase==='reading') && layoutReady) enterSculpture();});
+    const title=document.createElement('h1'); title.textContent='Sonnet 18';
+    Object.assign(title.style,{font:'normal clamp(26px, 3.2vw, 48px) "Times New Roman", serif',color:'#333',margin:'0 0 30px',lineHeight:'1.2'});
+    const poemTitle=document.createElement('p'); poemTitle.textContent='William Shakespeare · Sonnet 18';
+    Object.assign(poemTitle.style,{font:'18px "Times New Roman", serif',color:'#666',margin:'0 0 30px',lineHeight:'1.4'});
+    const choices=document.createElement('div');
+    Object.assign(choices.style,{display:'flex',gap:'14px',justifyContent:'center',flexWrap:'wrap'});
+    const read=make('Read the whole poem',()=>{if(phase==='intro') setPhase('reading');});
+    choices.append(enter,read);
     const caption=document.createElement('div'); caption.textContent='Enter the machine’s brain.';
     Object.assign(caption.style,{font:'14px "Times New Roman", serif',color:'#777',marginTop:'8px'});
-    entry.append(enter,caption); document.body.append(bar,entry);
-    navigation={bar,back,finish,again,entry,enter,caption};
+    entry.append(title,poemTitle,choices,caption); document.body.append(bar,entry);
+    navigation={bar,back,finish,again,entry,enter,caption,title,poemTitle,read};
   }
   const n=navigation;
-  n.entry.style.display=phase==='reading'?'block':'none';
+  const intro=phase==='intro';
+  n.entry.style.display=intro || phase==='reading'?'block':'none';
+  Object.assign(n.entry.style,{top:intro?'50%':'auto',bottom:intro?'auto':'22px',transform:intro?'translate(-50%, -50%)':'translateX(-50%)',width:intro?'min(700px, calc(100vw - 40px))':'auto',boxSizing:'border-box'});
+  n.title.style.display=intro?'block':'none';
+  n.poemTitle.style.display='none';
+  n.read.style.display=intro?'inline-block':'none';
+  n.caption.style.display=intro && layoutReady?'none':'block';
   n.enter.disabled=!layoutReady; n.enter.style.opacity=layoutReady?'1':'.4';
   n.caption.textContent=layoutError?'Could not prepare the words. Please reload.':layoutReady?'Enter the machine’s brain.':'Preparing the machine’s brain…';
   n.back.style.display=phase==='bloom' && focusCore?'block':'none';
